@@ -30,9 +30,18 @@ def test_chat_completion(mock_palm):
     )
 
 
-def test_verify_access_key():
-    model = 'models/text-bison-001'
-    api_key = 'test_key'
-    palm_instance = GooglePalm(api_key, model=model)
-    result = palm_instance.verify_access_key()
-    assert result is False
+@patch('superagi.llms.google_palm.palm')
+def test_verify_access_key_failure(mock_palm):
+    # Invalid key: the client raises when listing models -> verify returns False.
+    # (Hermetic: do not make a real network call in a unit test.)
+    mock_palm.list_models.side_effect = Exception("invalid api key")
+    palm_instance = GooglePalm('bad_key', model='models/text-bison-001')
+    assert palm_instance.verify_access_key() is False
+
+
+@patch('superagi.llms.google_palm.palm')
+def test_verify_access_key_success(mock_palm):
+    # Valid key: listing models succeeds -> verify returns True.
+    mock_palm.list_models.return_value = ['models/text-bison-001']
+    palm_instance = GooglePalm('good_key', model='models/text-bison-001')
+    assert palm_instance.verify_access_key() is True
