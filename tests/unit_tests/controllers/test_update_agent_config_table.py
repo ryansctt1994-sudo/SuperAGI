@@ -27,5 +27,5 @@ def test_update_existing_toolkits():
 
     #Check whether the value gets updated or not
     assert existing_toolkits_config.value == '[1, 2]'
-    assert mock_session.commit.called_once()
+    mock_session.commit.assert_called_once()
     assert result == "Details updated successfully"
