@@ -188,6 +188,16 @@ class AgentIterationStepHandler:
         if agent_execution_permission.status == "PENDING":
             logger.error("handle_wait_for_permission: Permission is still pending")
             return False
+        # Claim the decision exactly once: WAITING_FOR_PERMISSION -> RUNNING is a single conditional UPDATE, so if two
+        # workers resume the same execution (e.g. the job was enqueued twice) only one of them runs the approved tool.
+        claimed = self.session.query(AgentExecution).filter(
+            AgentExecution.id == agent_execution.id,
+            AgentExecution.status == "WAITING_FOR_PERMISSION",
+        ).update({"status": "RUNNING"}, synchronize_session=False)
+        if claimed == 0:
+            logger.info("handle_wait_for_permission: decision already handled by another worker")
+            return False
+        self.session.commit()
         if agent_execution_permission.status == "APPROVED":
             agent_tools = self._build_tools(agent_config, agent_execution_config)
             tool_output_handler = ToolOutputHandler(self.agent_execution_id, agent_config, agent_tools,self.memory)

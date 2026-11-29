@@ -5,14 +5,14 @@ from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks
 from fastapi import HTTPException, Depends
-from fastapi_jwt_auth import AuthJWT
 from fastapi_sqlalchemy import db
 from pydantic import BaseModel
 
 from sqlalchemy.sql import asc
 
 from superagi.agent.task_queue import TaskQueue
-from superagi.helper.auth import check_auth
+from superagi.helper.auth import get_user_organisation
+from superagi.helper.ownership import ensure_execution_in_organisation
 from superagi.helper.time_helper import get_time_difference
 from superagi.models.agent_execution_permission import AgentExecutionPermission
 from superagi.helper.feed_parser import parse_feed
@@ -57,7 +57,7 @@ class AgentExecutionFeedIn(BaseModel):
 # CRUD Operations
 @router.post("/add", response_model=AgentExecutionFeedOut, status_code=201)
 def create_agent_execution_feed(agent_execution_feed: AgentExecutionFeedIn,
-                                Authorize: AuthJWT = Depends(check_auth)):
+                                organisation=Depends(get_user_organisation)):
     """
     Add a new agent execution feed.
 
@@ -71,10 +71,7 @@ def create_agent_execution_feed(agent_execution_feed: AgentExecutionFeedIn,
         HTTPException (Status Code=404): If the associated agent execution is not found.
     """
 
-    agent_execution = db.session.query(AgentExecution).get(agent_execution_feed.agent_execution_id)
-
-    if not agent_execution:
-        raise HTTPException(status_code=404, detail="Agent Execution not found")
+    agent_execution = ensure_execution_in_organisation(db.session, agent_execution_feed.agent_execution_id, organisation)
 
     db_agent_execution_feed = AgentExecutionFeed(agent_execution_id=agent_execution_feed.agent_execution_id,
                                                  feed=agent_execution_feed.feed, type=agent_execution_feed.type,
@@ -87,7 +84,7 @@ def create_agent_execution_feed(agent_execution_feed: AgentExecutionFeedIn,
 
 @router.get("/get/{agent_execution_feed_id}", response_model=AgentExecutionFeedOut)
 def get_agent_execution_feed(agent_execution_feed_id: int,
-                             Authorize: AuthJWT = Depends(check_auth)):
+                             organisation=Depends(get_user_organisation)):
     """
     Get an agent execution feed by agent_execution_feed_id.
 
@@ -105,13 +102,15 @@ def get_agent_execution_feed(agent_execution_feed_id: int,
         AgentExecutionFeed.id == agent_execution_feed_id).first()
     if not db_agent_execution_feed:
         raise HTTPException(status_code=404, detail="agent_execution_feed not found")
+    ensure_execution_in_organisation(db.session, db_agent_execution_feed.agent_execution_id, organisation,
+                                     detail="agent_execution_feed not found")
     return db_agent_execution_feed
 
 
 @router.put("/update/{agent_execution_feed_id}", response_model=AgentExecutionFeedOut)
 def update_agent_execution_feed(agent_execution_feed_id: int,
                                 agent_execution_feed: AgentExecutionFeedIn,
-                                Authorize: AuthJWT = Depends(check_auth)):
+                                organisation=Depends(get_user_organisation)):
     """
     Update a particular agent execution feed.
 
@@ -130,11 +129,14 @@ def update_agent_execution_feed(agent_execution_feed_id: int,
         AgentExecutionFeed.id == agent_execution_feed_id).first()
     if not db_agent_execution_feed:
         raise HTTPException(status_code=404, detail="Agent Execution Feed not found")
+    # Feeds are replayed to the LLM as the agent's history, so both the feed and any execution it is moved to must
+    # belong to the caller.
+    ensure_execution_in_organisation(db.session, db_agent_execution_feed.agent_execution_id, organisation,
+                                     detail="Agent Execution Feed not found")
 
     if agent_execution_feed.agent_execution_id:
-        agent_execution = db.session.query(AgentExecution).get(agent_execution_feed.agent_execution_id)
-        if not agent_execution:
-            raise HTTPException(status_code=404, detail="Agent Execution not found")
+        agent_execution = ensure_execution_in_organisation(db.session, agent_execution_feed.agent_execution_id,
+                                                           organisation)
         db_agent_execution_feed.agent_execution_id = agent_execution.id
 
     if agent_execution_feed.type is not None:
@@ -150,7 +152,7 @@ def update_agent_execution_feed(agent_execution_feed_id: int,
 
 @router.get("/get/execution/{agent_execution_id}")
 def get_agent_execution_feed(agent_execution_id: int,
-                                         Authorize: AuthJWT = Depends(check_auth)):
+                                         organisation=Depends(get_user_organisation)):
     """
     Get agent execution feed with other execution details.
 
@@ -167,6 +169,7 @@ def get_agent_execution_feed(agent_execution_id: int,
     agent_execution = db.session.query(AgentExecution).filter(AgentExecution.id == agent_execution_id).first()
     if agent_execution is None:
         raise HTTPException(status_code=400, detail="Agent Run not found!")
+    ensure_execution_in_organisation(db.session, agent_execution_id, organisation, detail="Agent Run not found!")
     feeds = db.session.query(AgentExecutionFeed).filter_by(agent_execution_id=agent_execution_id).order_by(
         asc(AgentExecutionFeed.created_at)).all()
     # # parse json
@@ -220,7 +223,7 @@ def get_agent_execution_feed(agent_execution_id: int,
 
 @router.get("/get/tasks/{agent_execution_id}")
 def get_execution_tasks(agent_execution_id: int,
-                        Authorize: AuthJWT = Depends(check_auth)):
+                        organisation=Depends(get_user_organisation)):
     """
     Get agent execution tasks and completed tasks.
 
@@ -230,6 +233,7 @@ def get_execution_tasks(agent_execution_id: int,
     Returns:
         dict: The tasks and completed tasks for the agent execution.
     """
+    ensure_execution_in_organisation(db.session, agent_execution_id, organisation)
     task_queue = TaskQueue(str(agent_execution_id))
     tasks = []
     for task in task_queue.get_tasks():

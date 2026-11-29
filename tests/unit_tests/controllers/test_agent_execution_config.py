@@ -4,12 +4,24 @@ import pytest
 from fastapi.testclient import TestClient
 
 from main import app
+from superagi.helper.auth import get_user_organisation
 from superagi.models.agent import Agent
+from superagi.models.organisation import Organisation
 from superagi.models.agent_config import AgentConfiguration
 from superagi.models.agent_execution import AgentExecution
 from superagi.models.agent_execution_config import AgentExecutionConfiguration
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def caller_owns_the_agent():
+    """The route now checks that the agent belongs to the caller's organisation."""
+    org = Organisation(id=1, name="org")
+    app.dependency_overrides[get_user_organisation] = lambda: org
+    with patch("superagi.helper.ownership.Agent.find_org_by_agent_id", return_value=org):
+        yield
+    app.dependency_overrides.pop(get_user_organisation, None)
 
 @pytest.fixture
 def mocks():

@@ -3,13 +3,13 @@ import json
 
 from fastapi import APIRouter
 from fastapi import HTTPException, Depends
-from fastapi_jwt_auth import AuthJWT
 from fastapi_sqlalchemy import db
 from typing import Optional, Union
 from sqlalchemy import func, or_
 from sqlalchemy import desc
 
-from superagi.helper.auth import check_auth
+from superagi.helper.auth import get_user_organisation
+from superagi.helper.ownership import ensure_agent_in_organisation
 from superagi.models.agent import Agent
 from superagi.models.agent_config import AgentConfiguration
 from superagi.models.agent_execution import AgentExecution
@@ -23,7 +23,7 @@ router = APIRouter()
 @router.get("/details/agent_id/{agent_id}/agent_execution_id/{agent_execution_id}")
 def get_agent_execution_configuration(agent_id : Union[int, None, str],
                                       agent_execution_id: Union[int, None, str],
-                                      Authorize: AuthJWT = Depends(check_auth)):
+                                      organisation=Depends(get_user_organisation)):
    
     """
     Get the agent configuration using the agent ID and the agent execution ID.
@@ -31,7 +31,7 @@ def get_agent_execution_configuration(agent_id : Union[int, None, str],
     Args:
         agent_id (int): Identifier of the agent.
         agent_execution_id (int): Identifier of the agent execution.
-        Authorize (AuthJWT, optional): Authorization dependency. Defaults to Depends(check_auth).
+        organisation: The caller's organisation (dependency); the agent must belong to it.
 
     Returns:
         dict: Agent configuration including its details.
@@ -51,6 +51,7 @@ def get_agent_execution_configuration(agent_id : Union[int, None, str],
     agent = db.session.query(Agent).filter(agent_id == Agent.id,or_(Agent.is_deleted == False)).first()
     if not agent:
         raise HTTPException(status_code = 404, detail = "Agent not found")
+    ensure_agent_in_organisation(db.session, agent.id, organisation)
     
     #If the agent_execution_id received is -1 then the agent_execution_id is set as the most recent execution
     if agent_execution_id == -1:
