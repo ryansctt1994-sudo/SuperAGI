@@ -164,5 +164,13 @@ def test_consult_all_failures_and_failed_synthesis(library):
     assert "(Synthesis step failed.)" in out
 
 
+def test_consult_survives_llm_exceptions(library):
+    llm = make_llm(ConnectionError("network down"), "Use a gateway.")
+    with configured(ConsultExpertTool, library):
+        out = ConsultExpertTool(llm=llm)._execute(
+            task="Secure our API", experts=["eng/security.md", "eng/backend.md"])
+    assert "Use a gateway." in out and "Consultation failed for: Security Engineer" in out
+
+
 def test_consult_without_llm():
     assert "needs an LLM" in ConsultExpertTool()._execute(task="t")
