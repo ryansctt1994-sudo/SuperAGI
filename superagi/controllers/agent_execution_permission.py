@@ -11,7 +11,7 @@ from superagi.worker import execute_agent
 from fastapi import APIRouter
 
 from superagi.helper.auth import get_user_organisation
-from superagi.models.agent import Agent
+from superagi.helper.ownership import ensure_agent_in_organisation
 # from superagi.types.db import AgentExecutionPermissionOut, AgentExecutionPermissionIn
 
 router = APIRouter()
@@ -40,10 +40,8 @@ def _owned_permission(permission_id: int, organisation) -> AgentExecutionPermiss
     permission = db.session.query(AgentExecutionPermission).get(permission_id)
     if permission is None:
         raise HTTPException(status_code=404, detail="Agent execution permission not found")
-    agent = db.session.query(Agent).filter(Agent.id == permission.agent_id).first()
-    owner = Agent.find_org_by_agent_id(db.session, agent_id=agent.id) if agent is not None else None
-    if owner is None or organisation is None or owner.id != organisation.id:
-        raise HTTPException(status_code=404, detail="Agent execution permission not found")
+    ensure_agent_in_organisation(db.session, permission.agent_id, organisation,
+                                 detail="Agent execution permission not found")
     return permission
 
 

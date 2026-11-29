@@ -60,7 +60,7 @@ def waiting_execution(permission_id=7):
 
 
 def call_status(db, owner, approve=True):
-    with patch(f"{MODULE}.db", db), patch(f"{MODULE}.Agent.find_org_by_agent_id", return_value=owner), \
+    with patch(f"{MODULE}.db", db), patch("superagi.helper.ownership.Agent.find_org_by_agent_id", return_value=owner), \
             patch(f"{MODULE}.execute_agent") as enqueue:
         r = client.put("/agentexecutionpermissions/update/status/7", json={"status": approve, "user_feedback": ""})
     return r, enqueue
@@ -68,13 +68,13 @@ def call_status(db, owner, approve=True):
 
 def test_another_organisations_request_cannot_be_read(caller_org):
     db, _, owner = fake_db(permission(), owner_org_id=2, execution=waiting_execution())
-    with patch(f"{MODULE}.db", db), patch(f"{MODULE}.Agent.find_org_by_agent_id", return_value=owner):
+    with patch(f"{MODULE}.db", db), patch("superagi.helper.ownership.Agent.find_org_by_agent_id", return_value=owner):
         assert client.get("/agentexecutionpermissions/get/7").status_code == 404
 
 
 def test_the_owner_can_read_its_request(caller_org):
     db, _, owner = fake_db(permission(), owner_org_id=1, execution=waiting_execution())
-    with patch(f"{MODULE}.db", db), patch(f"{MODULE}.Agent.find_org_by_agent_id", return_value=owner):
+    with patch(f"{MODULE}.db", db), patch("superagi.helper.ownership.Agent.find_org_by_agent_id", return_value=owner):
         r = client.get("/agentexecutionpermissions/get/7")
     assert r.status_code == 200 and r.json()["tool_name"] == "Write File"
 

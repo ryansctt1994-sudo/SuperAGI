@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from main import app
 from fastapi_sqlalchemy import db
 from superagi.controllers.agent_execution_feed import get_agent_execution_feed
+from superagi.models.organisation import Organisation
 
 @patch('superagi.controllers.agent_execution_feed.db')
 def test_get_agent_execution_feed(mock_query):
@@ -40,4 +41,6 @@ def test_get_agent_execution_feed(mock_query):
     mock_agent_execution = Mock() 
     mock_query.return_value.filter.return_value.first.return_value = mock_agent_execution
     mock_agent_execution_id = 1
-    assert get_agent_execution_feed(mock_agent_execution_id)
+    org = Organisation(id=1, name="org")  # the route now checks the execution belongs to the caller's organisation
+    with patch('superagi.helper.ownership.Agent.find_org_by_agent_id', return_value=org):
+        assert get_agent_execution_feed(mock_agent_execution_id, organisation=org)
